@@ -808,6 +808,8 @@ bool r2mcp_eventloop_http(ServerState *ss, const char *address_port) {
 		"Access-Control-Allow-Methods: POST, GET, OPTIONS\r\n"
 		"Access-Control-Allow-Headers: Content-Type, Authorization, Accept\r\n";
 
+	const ut64 idle_timeout_us = (ut64)R_MAX (0, ss->http_idle_timeout) * 1000000ULL;
+	ut64 last_request = r_time_now_mono ();
 	while (running) {
 		if (ss->sessions) {
 			r2mcp_sessions_sweep (ss->sessions);
@@ -817,8 +819,13 @@ bool r2mcp_eventloop_http(ServerState *ss, const char *address_port) {
 		so.timeout = 2; // close socket after 2s of no data
 		RSocketHTTPRequest *rs = r_socket_http_accept (server, &so);
 		if (!rs) {
+			if (idle_timeout_us && r_time_now_mono () - last_request > idle_timeout_us) {
+				r2mcp_log (ss, "HTTP idle timeout reached, exiting");
+				break;
+			}
 			continue;
 		}
+		last_request = r_time_now_mono ();
 		if (!rs->method) {
 			r_socket_http_response (rs, 400, "Bad Request", 0, NULL);
 			r_socket_http_close (rs);
@@ -873,6 +880,7 @@ bool r2mcp_eventloop_http(ServerState *ss, const char *address_port) {
 		}
 		r_socket_http_close (rs);
 		r_socket_http_free (rs);
+		last_request = r_time_now_mono ();
 	}
 
 	http_server_fd = -1;
