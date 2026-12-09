@@ -31,6 +31,16 @@ Generate and require a random HTTP Bearer authentication token.
 Send tool calls to the supervisor control service at
 .IR url .
 .TP
+.BI "-T " tests
+Run semicolon-separated DSL tool calls and exit.
+.TP
+.B -TT
+Read DSL tool calls interactively, keeping the session between lines.
+Press Tab to complete tool names.
+Enter
+.B quit
+or send EOF to exit.
+.TP
 .B -h
 Show command help.
 .TP

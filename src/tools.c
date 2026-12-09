@@ -340,6 +340,46 @@ static bool tool_available(const ServerState *ss, const ToolSpec *t, ToolMode mo
 		|| (ss->permissive_tools && (!(t->modes & TOOL_MODE_EXEC) || (mode & TOOL_MODE_EXEC)));
 }
 
+int tools_complete_dsl(RLineCompletion *completion, RLineBuffer *buf, RLinePromptType prompt_type, void *user) {
+	(void)prompt_type;
+	r_line_completion_clear (completion);
+	if (buf->index != buf->length) {
+		return 0;
+	}
+	const char *statement = strrchr (buf->data, ';');
+	const char *prefix = r_str_trim_head_ro (statement? statement + 1: buf->data);
+	if (strpbrk (prefix, " \t\r\n\v\f")) {
+		return 0;
+	}
+	// The line editor replaces the word after the last space (or '@').
+	const char *separator = strrchr (buf->data, ' ');
+	if (!separator) {
+		separator = strrchr (buf->data, '@');
+	}
+	const char *word = separator? separator + 1: buf->data;
+	if (word > prefix) {
+		return 0;
+	}
+	size_t room = sizeof (buf->data) - (prefix - buf->data);
+	const ServerState *ss = user;
+	ToolMode mode = current_mode (ss);
+	if (!statement && word == prefix && sizeof ("quit") < room && r_str_startswith ("quit", prefix)) {
+		r_line_completion_push (completion, "quit");
+	}
+	const ToolSpec *tool;
+	for (tool = tool_specs; tool->name; tool++) {
+		if (r_str_startswith (tool->name, prefix) && tool_available (ss, tool, mode)
+				&& strlen (tool->name) + 1 < room) {
+			char *match = r_str_newf ("%.*s%s", (int)(prefix - word), word, tool->name);
+			if (match) {
+				r_line_completion_push (completion, match);
+				free (match);
+			}
+		}
+	}
+	return 0;
+}
+
 static ToolSpec *tool_spec_by_name(const char *name) {
 	size_t i;
 	if (!name) {

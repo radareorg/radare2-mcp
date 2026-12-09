@@ -39,6 +39,8 @@ char *tools_build_catalog_json(const ServerState *ss, const char *cursor, int pa
 // The returned string must be freed by the caller.
 char *tools_call(ServerState *ss, const char *tool_name, RJson *args);
 
+int tools_complete_dsl(RLineCompletion *completion, RLineBuffer *buf, RLinePromptType prompt_type, void *user);
+
 // Print a human friendly table of available tools for the current mode
 // Columns: name | modes | description
 void tools_print_table(const ServerState *ss);

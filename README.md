@@ -36,7 +36,7 @@ The simplest way to install the package is by using `r2pm`:
 $ r2pm -Uci r2mcp
 ```
 
-The `r2mcp` executable will be copied into r2pm's bindir in your home directory. However, this binary is not supposed to be executed directly from the shell; it will only work when launched by the MCP service handler of your language model of choice.
+The `r2mcp` executable will be copied into r2pm's bindir in your home directory. Launch it through your MCP client to use the server.
 
 ```bash
 $ r2pm -r r2mcp
@@ -77,6 +77,19 @@ Update your MCP client configuration file (see below) to use the Docker image to
 
 - `"command": "docker"`
 - `"args": ["run", "--rm", "-i", "-v", "/tmp/data:/data", "r2mcp"]`.
+
+## Interactive tool DSL
+
+Run `r2mcp -TT` to open a DSL prompt. The file and analysis state carry over between lines.
+Press Tab to complete tool names and use the arrow keys to recall commands from this session.
+
+```text
+r2mcp> open_file file_path="/bin/ls"
+r2mcp> get_current_address; close_file
+r2mcp> quit
+```
+
+Enter `quit` or send EOF (Ctrl+D on an empty line on Unix) to exit. Use `r2mcp -T '<dsl>'` to run a single batch and exit.
 
 ## Configuration
 

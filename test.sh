@@ -53,6 +53,23 @@ ${BIN} -T 'open_file file_path="/bin/ls"; list_functions only_named=true; close_
 echo "== DSL: unquoted value and multiple tools =="
 ${BIN} -T 'open_file file_path=/bin/ls; show_headers; get_current_address; close_file' 2>&1 | sed -n '1,12p'
 
+echo "== DSL REPL: shared state and quit =="
+OUT=$(printf '%s\n' 'open_file file_path="/bin/ls"' 'get_current_address; close_file' 'quit' 'after_quit' | ${BIN} -nN -TT 2>&1)
+printf '%s\n' "$OUT" | grep -Fq '[DSL] get_current_address -> {"content":'
+printf '%s\n' "$OUT" | grep -Fq 'File closed successfully.'
+if printf '%s\n' "$OUT" | grep -Eq 'after_quit|r2mcp> '; then
+	echo "DSL REPL must stop at quit and omit prompts for piped input"
+	exit 1
+fi
+
+echo "== DSL REPL: final line at EOF =="
+OUT=$(printf '%s' 'get_current_address' | ${BIN} -nN -TT 2>&1)
+printf '%s\n' "$OUT" | grep -Fq '[DSL] get_current_address ->'
+
+echo "== DSL: separate argument T stays a one-shot test =="
+OUT=$(${BIN} -nN -T T < /dev/null 2>&1)
+printf '%s\n' "$OUT" | grep -Fq '[DSL] T ->'
+
 echo "== DSL: list_methods command prefix =="
 OUT=$(${BIN} -T 'open_file file_path=/bin/ls; list_methods classname=main; close_file' 2>&1)
 if printf '%s\n' "$OUT" | grep -F -q "Invalid command '''ic"; then

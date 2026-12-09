@@ -6,6 +6,10 @@
 #include "prompts.h"
 #include "sessions.h"
 
+#if R2__WINDOWS__
+#include <io.h>
+#endif
+
 #ifndef R_CORE_LOADLIBS_ALL
 #define R_CORE_LOADLIBS_ALL R_LIB_LOAD_ALL
 #endif
@@ -76,6 +80,7 @@ void r2mcp_help(void) {
 #endif
 		" -t         list available tools and exit (-ht for mode legend)\n"
 		" -T [tests] run DSL tests and exit\n"
+		" -TT        enter the DSL REPL (quit or EOF to exit)\n"
 #ifndef __wasi__
 		" -u [url]   use remote r2 webserver base URL (HTTP r2pipe client mode)\n"
 #endif
@@ -98,6 +103,97 @@ void r2mcp_version(void) {
 /* Program entry point wrapper */
 int main(int argc, const char **argv) {
 	return r2mcp_main (argc, argv);
+}
+
+static bool run_dsl_repl_line(ServerState *ss, const char *line) {
+	const char *cmd = r_str_trim_head_ro (line);
+	if (r_str_startswith (cmd, "quit") && R_STR_ISEMPTY (r_str_trim_head_ro (cmd + 4))) {
+		return false;
+	}
+	r2mcp_run_dsl_tests (ss, cmd, NULL);
+	return true;
+}
+
+static int run_dsl_prompt(ServerState *ss) {
+	RCore *core = ss->http_mode? r_core_new (): ss->rstate->core;
+	if (!core) {
+		R_LOG_ERROR ("Failed to initialize the DSL prompt");
+		return 1;
+	}
+	RCons *cons = core->cons;
+	RLine *core_line = cons->line;
+	RLine *line = r_line_new (cons);
+	line->echo = true;
+	line->completion.run = tools_complete_dsl;
+	line->completion.run_user = ss;
+	r_line_set_prompt (line, "r2mcp> ");
+	line->state.cb_fkey = NULL;
+	for (;;) {
+		// Keep the DSL editor separate from the console used by tool calls.
+		bool popup = cons->show_autocomplete_widget;
+		cons->line = line;
+		cons->show_autocomplete_widget = false;
+		const char *input = r_line_readline (cons);
+		cons->show_autocomplete_widget = popup;
+		cons->line = core_line;
+		if (!input || !run_dsl_repl_line (ss, input)) {
+			break;
+		}
+		r_line_hist_add (line, input);
+	}
+	r_cons_set_raw (cons, false);
+	r_line_free (line);
+	if (ss->http_mode) {
+		r_core_free (core);
+	}
+	return 0;
+}
+
+static int run_dsl_repl(ServerState *ss) {
+#if R2__UNIX__ && !defined(__wasi__)
+	bool interactive = isatty (STDIN_FILENO);
+	bool line_editing = interactive && isatty (STDOUT_FILENO);
+#elif R2__WINDOWS__
+	bool interactive = _isatty (_fileno (stdin));
+	bool line_editing = interactive && _isatty (_fileno (stdout));
+#else
+	bool interactive = false;
+	bool line_editing = false;
+#endif
+	if (line_editing) {
+		return run_dsl_prompt (ss);
+	}
+	RStrBuf *input = r_strbuf_new ("");
+	if (!input) {
+		return 1;
+	}
+	int status = 0;
+	for (;;) {
+		if (interactive) {
+			fputs ("r2mcp> ", stderr);
+			fflush (stderr);
+		}
+		int ch;
+		while ((ch = fgetc (stdin)) != EOF && ch != '\n') {
+			char byte = (char)ch;
+			if (!r_strbuf_append_n (input, &byte, 1)) {
+				R_LOG_ERROR ("Failed to buffer DSL input");
+				r_strbuf_free (input);
+				return 1;
+			}
+		}
+		if (ferror (stdin)) {
+			R_LOG_ERROR ("Failed to read DSL input");
+			status = 1;
+			break;
+		}
+		if (!run_dsl_repl_line (ss, r_strbuf_get (input)) || ch == EOF) {
+			break;
+		}
+		r_strbuf_set (input, "");
+	}
+	r_strbuf_free (input);
+	return status;
 }
 
 /* Moved from r2mcp.c to isolate main concerns here */
@@ -134,6 +230,7 @@ int r2mcp_main(int argc, const char **argv) {
 	R2McpContentMode content_mode = R2MCP_CONTENT_TEXT;
 	bool content_mode_set = false;
 	const char *dsl_tests = NULL;
+	bool dsl_repl = false;
 	RList *disabled_tools = NULL;
 	RGetopt opt;
 	r_getopt_init (&opt, argc, argv, "AC:a:E:H:hmvtpd:nc:u:g:l:s:rite:RT:S:P:NLX:");
@@ -224,7 +321,9 @@ int r2mcp_main(int argc, const char **argv) {
 			list_tools = true;
 			break;
 		case 'T':
-			dsl_tests = opt.arg;
+			/* getopt treats the second T in -TT as the attached argument. */
+			dsl_repl = opt.arg != argv[opt.ind - 1] && !strcmp (opt.arg, "T");
+			dsl_tests = dsl_repl? NULL: opt.arg;
 			break;
 		case 'S':
 			if (opt.arg) {
@@ -444,29 +543,10 @@ int r2mcp_main(int argc, const char **argv) {
 		free (res);
 	}
 	r_list_free (cmds);
-	/* If -T was provided, run DSL tests and exit */
-	if (dsl_tests) {
-		int r = r2mcp_run_dsl_tests (&ss, dsl_tests, NULL);
-		/* Cleanup and return */
-		if (ss.load_prompts) {
-			prompts_registry_fini (&ss);
-		}
-		r2mcp_state_fini (&ss);
-		free (ss.baseurl);
-		free (ss.svc_baseurl);
-		free (ss.auth_token);
-		free (ss.sandbox);
-		free (ss.sandbox_grain);
-		free (ss.logfile);
-		free (ss.prompts_dir);
-		free (http_server_port);
-		if (ss.enabled_tools) {
-			r_list_free (ss.enabled_tools);
-		}
-		if (ss.disabled_tools) {
-			r_list_free (ss.disabled_tools);
-		}
-		return r == 0? 0: 2;
+	if (dsl_tests || dsl_repl) {
+		int r = dsl_repl? run_dsl_repl (&ss): r2mcp_run_dsl_tests (&ss, dsl_tests, NULL);
+		exit_status = r == 0? 0: 2;
+		goto cleanup;
 	}
 	r2mcp_running_set (1);
 #if R2__UNIX__ && !defined(__wasi__)
@@ -499,6 +579,7 @@ int r2mcp_main(int argc, const char **argv) {
 	} else {
 		r2mcp_eventloop_stdio (&ss);
 	}
+cleanup:
 	if (ss.load_prompts) {
 		prompts_registry_fini (&ss);
 	}
