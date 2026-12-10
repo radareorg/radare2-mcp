@@ -172,7 +172,7 @@ static void r2cli_help(R2Cli *cli) {
 		"Options:\n"
 		"  -d name     decompiler to use (eg. pdg for r2ghidra; default: pdc)\n"
 		"  -g grain    permissions allowed in the radare2 sandbox (default: socket);\n"
-		"              -g all disables it, eg. for decompilers that run tools like pdw\n"
+		"              eg. -g exec,socket for decompilers that run tools like pdw\n"
 		"  -h          show this help (or `r2cli <tool> -h` for one tool)\n"
 		"  -j          print the raw JSON-RPC response instead of text\n"
 		"  -r          enable the run_* tools (raw radare2 commands and scripts)\n"

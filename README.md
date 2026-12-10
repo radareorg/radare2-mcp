@@ -175,8 +175,8 @@ from the MCP tool schemas.
 Use `-s <name>` or `R2CLI_SESSION` to run separate sessions in parallel,
 `-r` to enable the `run_*` tools, `-d <decompiler>` to select the
 decompiler and `-g <grain>` to set the permissions of the radare2 sandbox.
-Decompilers that run external tools, such as r2zword (`pdw`), need the sandbox
-disabled with `-g all`. `r2cli status` lists the running sessions. Session state is kept
+Decompilers that run external tools, such as r2zword (`pdw`), need the `exec`
+grain: `-g exec,socket`. `r2cli status` lists the running sessions. Session state is kept
 in `~/.cache/radare2/r2cli` (override with `R2CLI_DIR`). r2cli requires a Unix
 system.
 
