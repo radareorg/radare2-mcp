@@ -39,6 +39,7 @@ CMDS=<<EOF
 !R2CLI_DIR=/tmp/r2cli-r2r ../src/r2cli -s r2r-args open_file file_path
 !R2CLI_DIR=/tmp/r2cli-r2r ../src/r2cli -s r2r-args no_such_tool
 !R2CLI_DIR=/tmp/r2cli-r2r ../src/r2cli -s r2r-args run_command command=i
+!R2CLI_DIR=/tmp/r2cli-r2r ../src/r2cli -s r2r-args -g nope list_functions
 !R2CLI_DIR=/tmp/r2cli-r2r ../src/r2cli -s ../escape status
 !R2CLI_DIR=/tmp/r2cli-r2r ../src/r2cli -s r2r-args status
 EOF
@@ -51,6 +52,7 @@ r2cli: parameter 'count' expects true or false, got 'maybe'
 r2cli: expected file_path=<value>; run `r2cli help open_file`
 r2cli: unknown tool 'no_such_tool'; run `r2cli help` to list tools
 r2cli: unknown tool 'run_command' (run_* tools need -r); run `r2cli help` to list tools
+r2cli: invalid sandbox grain 'nope'; see `r2 -e cfg.sandbox.grain=?`
 r2cli: invalid session name '../escape' (use letters, digits, '_', '-' and '.')
 EOF
 RUN
@@ -64,5 +66,24 @@ EOF
 EXPECT=<<EOF
 0
 3
+EOF
+RUN
+
+NAME=r2cli -g sets the session sandbox grain
+FILE=-
+CMDS=<<EOF
+!R2CLI_DIR=/tmp/r2cli-r2r-grain ../src/r2cli -s r2r-grain -g none,socket list_functions 2>/dev/null
+!R2CLI_DIR=/tmp/r2cli-r2r-grain ../src/r2cli status | cut -f1,3
+!R2CLI_DIR=/tmp/r2cli-r2r-grain ../src/r2cli -s r2r-grain -g all list_functions
+!R2CLI_DIR=/tmp/r2cli-r2r-grain ../src/r2cli -s r2r-grain stop
+EOF
+EXPECT=<<EOF
+No file is currently open. Call open_file first, then call list_functions again.
+r2r-grain	flags=-g none,socket
+No file is currently open. Call open_file first, then call list_functions again.
+Stopped session 'r2r-grain'
+EOF
+EXPECT_ERR=<<EOF
+WARN: session 'r2r-grain' is running with flags '-g none,socket'; run `r2cli -s r2r-grain stop` first to change them
 EOF
 RUN

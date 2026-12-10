@@ -31,6 +31,7 @@ typedef struct {
 	bool json_output;
 	bool run_tools;
 	char *decompiler;
+	char *grain;
 	bool mode_given;
 	int idle_timeout;
 	char *dir;
@@ -44,10 +45,11 @@ typedef struct {
 	char *file;
 	bool state_run_tools;
 	char *state_decompiler;
+	char *state_grain;
 } R2Cli;
 
 static void r2cli_usage(void) {
-	printf ("Usage: r2cli [-jr] [-d decompiler] [-s session] <tool> [key=value ...]\n"
+	printf ("Usage: r2cli [-jr] [-d decompiler] [-g grain] [-s session] <tool> [key=value ...]\n"
 		"       r2cli help [tool] | status | stop\n");
 }
 
@@ -64,14 +66,22 @@ static bool r2cli_session_name_valid(const char *name) {
 	return true;
 }
 
-static char *r2cli_flags(bool run_tools, const char *decompiler) {
-	if (run_tools && decompiler) {
-		return r_str_newf ("-r -d %s", decompiler);
-	}
+static char *r2cli_flags(bool run_tools, const char *decompiler, const char *grain) {
+	RStrBuf *sb = r_strbuf_new (run_tools? "-r": "");
 	if (decompiler) {
-		return r_str_newf ("-d %s", decompiler);
+		r_strbuf_appendf (sb, "%s-d %s", r_strbuf_is_empty (sb)? "": " ", decompiler);
 	}
-	return strdup (run_tools? "-r": "-");
+	if (grain) {
+		r_strbuf_appendf (sb, "%s-g %s", r_strbuf_is_empty (sb)? "": " ", grain);
+	}
+	if (r_strbuf_is_empty (sb)) {
+		r_strbuf_set (sb, "-");
+	}
+	return r_strbuf_drain (sb);
+}
+
+static bool r2cli_str_eq(const char *a, const char *b) {
+	return (a && b)? !strcmp (a, b): a == b;
 }
 
 static bool r2cli_load_catalog(R2Cli *cli) {
@@ -161,13 +171,15 @@ static void r2cli_help(R2Cli *cli) {
 		"\n"
 		"Options:\n"
 		"  -d name     decompiler to use (eg. pdg for r2ghidra; default: pdc)\n"
+		"  -g grain    permissions allowed in the radare2 sandbox (default: socket);\n"
+		"              -g all disables it, eg. for decompilers that run tools like pdw\n"
 		"  -h          show this help (or `r2cli <tool> -h` for one tool)\n"
 		"  -j          print the raw JSON-RPC response instead of text\n"
 		"  -r          enable the run_* tools (raw radare2 commands and scripts)\n"
 		"  -s session  session name (default: $R2CLI_SESSION or \"" R2CLI_DEFAULT_SESSION "\");\n"
 		"              use one per binary or per agent working in parallel\n"
 		"  -v          show version\n"
-		"  -d and -r apply when a session starts and stay until `r2cli stop`.\n"
+		"  -d, -g and -r apply when a session starts and stay until `r2cli stop`.\n"
 		"\n"
 		"Commands:\n"
 		"  help [tool] show this help, or the parameters of one tool\n"
@@ -355,6 +367,7 @@ static void r2cli_state_reset(R2Cli *cli) {
 	R_FREE (cli->token);
 	R_FREE (cli->file);
 	R_FREE (cli->state_decompiler);
+	R_FREE (cli->state_grain);
 	cli->state_run_tools = false;
 }
 
@@ -367,12 +380,14 @@ static bool r2cli_state_read_path(R2Cli *cli, const char *path) {
 		const char *token = r_json_get_str (json, "token");
 		const char *file = r_json_get_str (json, "file");
 		const char *decompiler = r_json_get_str (json, "decompiler");
+		const char *grain = r_json_get_str (json, "grain");
 		const RJson *run_tools = r_json_get (json, "run_tools");
 		cli->pid = (int)r_json_get_num (json, "pid");
 		cli->port = (int)r_json_get_num (json, "port");
 		cli->token = token? strdup (token): NULL;
 		cli->file = R_STR_ISNOTEMPTY (file)? strdup (file): NULL;
 		cli->state_decompiler = R_STR_ISNOTEMPTY (decompiler)? strdup (decompiler): NULL;
+		cli->state_grain = R_STR_ISNOTEMPTY (grain)? strdup (grain): NULL;
 		cli->state_run_tools = run_tools && run_tools->type == R_JSON_BOOLEAN && run_tools->num.u_value;
 		ok = cli->pid > 0 && cli->port > 0 && cli->token;
 	}
@@ -389,6 +404,7 @@ static bool r2cli_state_write(const R2Cli *cli) {
 	pj_ks (pj, "token", cli->token);
 	pj_kb (pj, "run_tools", cli->run_tools);
 	pj_ks (pj, "decompiler", cli->decompiler? cli->decompiler: "");
+	pj_ks (pj, "grain", cli->grain? cli->grain: "");
 	pj_ks (pj, "file", cli->file? cli->file: "");
 	pj_end (pj);
 	char *json = pj_drain (pj);
@@ -484,6 +500,10 @@ static bool r2cli_spawn(R2Cli *cli) {
 		args[n++] = "-d";
 		args[n++] = cli->decompiler;
 	}
+	if (cli->grain) {
+		args[n++] = "-g";
+		args[n++] = cli->grain;
+	}
 	args[n] = NULL;
 	fflush (stdout);
 	fflush (stderr);
@@ -542,15 +562,17 @@ static void r2cli_use_session_mode(R2Cli *cli) {
 	cli->run_tools = cli->state_run_tools;
 	free (cli->decompiler);
 	cli->decompiler = cli->state_decompiler? strdup (cli->state_decompiler): NULL;
+	free (cli->grain);
+	cli->grain = cli->state_grain? strdup (cli->state_grain): NULL;
 }
 
-// A running session keeps the -r/-d settings it was started with
+// A running session keeps the -r/-d/-g settings it was started with
 static void r2cli_session_adopt(R2Cli *cli) {
-	bool same_decompiler = cli->decompiler && cli->state_decompiler
-		? !strcmp (cli->decompiler, cli->state_decompiler)
-		: cli->decompiler == cli->state_decompiler;
-	if (cli->mode_given && (cli->run_tools != cli->state_run_tools || !same_decompiler)) {
-		char *flags = r2cli_flags (cli->state_run_tools, cli->state_decompiler);
+	bool same_mode = cli->run_tools == cli->state_run_tools
+		&& r2cli_str_eq (cli->decompiler, cli->state_decompiler)
+		&& r2cli_str_eq (cli->grain, cli->state_grain);
+	if (cli->mode_given && !same_mode) {
+		char *flags = r2cli_flags (cli->state_run_tools, cli->state_decompiler, cli->state_grain);
 		R_LOG_WARN ("session '%s' is running with flags '%s'; run `r2cli -s %s stop` first to change them",
 			cli->session, flags, cli->session);
 		free (flags);
@@ -748,7 +770,7 @@ static int r2cli_status(R2Cli *cli) {
 		if (known && !r2cli_pid_alive (cli->pid)) {
 			r_file_rm (path);
 		} else if (known && r2cli_server_alive (cli)) {
-			char *flags = r2cli_flags (cli->state_run_tools, cli->state_decompiler);
+			char *flags = r2cli_flags (cli->state_run_tools, cli->state_decompiler, cli->state_grain);
 			printf ("%s\tpid=%d\tflags=%s\tfile=%s\n", session, cli->pid, flags, cli->file? cli->file: "-");
 			free (flags);
 			any = true;
@@ -792,7 +814,7 @@ int r2cli_main(int argc, const char **argv) {
 		cli.idle_timeout = atoi (env_idle);
 	}
 	r_log_set_level (R_LOG_LEVEL_WARN);
-	r_getopt_init (&opt, argc, argv, "d:hjrs:v");
+	r_getopt_init (&opt, argc, argv, "d:g:hjrs:v");
 	while ((c = r_getopt_next (&opt)) != -1) {
 		switch (c) {
 		case 'd':
@@ -800,6 +822,18 @@ int r2cli_main(int argc, const char **argv) {
 			cli.decompiler = strdup (opt.arg);
 			cli.mode_given = true;
 			break;
+		case 'g': {
+			ut32 mask = 0;
+			if (!r_sandbox_grain_parse (opt.arg, &mask)) {
+				fprintf (stderr, "r2cli: invalid sandbox grain '%s'; see `r2 -e cfg.sandbox.grain=?`\n", opt.arg);
+				rc = R2CLI_USAGE_ERROR;
+				goto done;
+			}
+			free (cli.grain);
+			cli.grain = strdup (opt.arg);
+			cli.mode_given = true;
+			break;
+		}
 		case 'h':
 			show_help = true;
 			break;
@@ -872,6 +906,7 @@ done:
 	r2cli_unlock (&cli);
 	r2cli_state_reset (&cli);
 	free (cli.decompiler);
+	free (cli.grain);
 	r_json_free (cli.catalog);
 	free (cli.catalog_buf);
 	free (cli.state_path);
