@@ -71,4 +71,27 @@ else
 	echo "(warning) missing expected open_file hint"
 fi
 
+echo "== r2cli session =="
+R2CLI="$(pwd)/src/r2cli"
+R2CLI_DIR=$(mktemp -d)
+export R2CLI_DIR
+export R2CLI_IDLE=60
+trap '"${R2CLI}" -s t1 stop > /dev/null 2>&1; "${R2CLI}" -s t2 stop > /dev/null 2>&1; rm -rf "${R2CLI_DIR}"' EXIT
+${R2CLI} -s t1 open_file file_path=hex://90c3 arch=x86 bits=64 2>/dev/null | grep -q "File opened successfully"
+OUT=$(${R2CLI} -s t1 disassemble address=0 num_instructions=2)
+printf '%s\n' "$OUT" | grep -q "nop"
+printf '%s\n' "$OUT" | grep -q "ret"
+${R2CLI} -s t2 calculate expression=1 > /dev/null 2>&1 && exit 1
+${R2CLI} -s t1 calculate expression=0x10+2 | grep -q "^0x12$"
+${R2CLI} status | grep -q "^t1	.*file=hex://90c3"
+OUT=$(${R2CLI} -s t1 -r calculate expression=1 2>&1)
+printf '%s\n' "$OUT" | grep -q "running with flags"
+T1_PID=$(sed -E 's/.*"pid":([0-9]+).*/\1/' "${R2CLI_DIR}/t1.json")
+${R2CLI} -s t1 stop | grep -q "Stopped session 't1'"
+if kill -0 "${T1_PID}" 2>/dev/null; then
+	echo "r2cli stop left the session server running"
+	exit 1
+fi
+${R2CLI} -s t1 stop | grep -q "No session 't1' is running"
+
 echo "== OK =="

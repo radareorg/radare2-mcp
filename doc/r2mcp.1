@@ -7,6 +7,12 @@ r2mcp \- Model Context Protocol server for radare2
 .SH DESCRIPTION
 .B r2mcp
 serves radare2 tools over standard input/output or HTTP.
+When invoked as
+.BR r2cli ,
+it runs as a shell client that calls the same tools in persistent background
+sessions; run
+.B r2cli help
+for its usage.
 .SH OPTIONS
 .TP
 .BI "-H " [ address : ] port
@@ -26,6 +32,11 @@ Require HTTP Bearer authentication using
 .TP
 .B -A
 Generate and require a random HTTP Bearer authentication token.
+.TP
+.BI "-I " secs
+Exit the HTTP server after
+.I secs
+seconds without requests.
 .TP
 .BI "-S " url
 Send tool calls to the supervisor control service at

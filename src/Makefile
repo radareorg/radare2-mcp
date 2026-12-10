@@ -26,7 +26,7 @@ COMMON_SRC += prompts.c
 COMMON_SRC += jsonrpc.c
 COMMON_SRC += validation.c
 COMMON_SRC += sessions.c
-BIN_SRC = main.c $(COMMON_SRC)
+BIN_SRC = main.c cli.c $(COMMON_SRC)
 PLUGIN_SRC = plugin.c $(COMMON_SRC)
 INC = utils.inc.c
 INC += r2api.inc.c
@@ -58,7 +58,7 @@ LDFLAGS = $(R2_LDFLAGS)
 .PHONY: all clean check_deps help install uninstall user-install user-uninstall
 
 LIBTARGET=libcore_$(TARGET).$(R2_LIBEXT)
-all: check_deps $(TARGET) $(LIBTARGET)
+all: check_deps $(TARGET) r2cli $(LIBTARGET)
 
 check_deps:
 	@echo "Checking dependencies..."
@@ -71,6 +71,9 @@ $(TARGET): $(BIN_OBJS) $(INC)
 	$(CC) $(CFLAGS) -o $@ $(BIN_OBJS) $(LDFLAGS)
 	@echo "✓ Server built successfully."
 
+r2cli: $(TARGET)
+	ln -fs $(TARGET) r2cli
+
 $(LIBTARGET): $(PLUGIN_OBJS) $(INC)
 	$(CC) $(SHARED_LDFLAGS) -o $(LIBTARGET) $(PLUGIN_OBJS) $(LDFLAGS)
 
@@ -81,7 +84,7 @@ $(LIBTARGET): $(PLUGIN_OBJS) $(INC)
 	$(CC) $(CFLAGS) $(PIC_CFLAGS) -c -o $@ $<
 
 clean:
-	rm -f $(TARGET) $(LIBTARGET) $(BIN_OBJS) $(PLUGIN_OBJS)
+	rm -f $(TARGET) r2cli $(LIBTARGET) $(BIN_OBJS) $(PLUGIN_OBJS)
 	-rm -rf r2mcp.dSYM
 
 mrproper: clean
@@ -90,16 +93,19 @@ mrproper: clean
 install: all
 	$(INSTALL_DIR) $(DESTDIR)/$(PREFIX)/bin
 	$(INSTALL_PROGRAM) $(TARGET) $(DESTDIR)/$(PREFIX)/bin/r2mcp
+	ln -fs r2mcp $(DESTDIR)/$(PREFIX)/bin/r2cli
 	$(INSTALL_DIR) $(DESTDIR)/$(PREFIX)/share/man/man1
 	$(INSTALL_DATA) ../doc/r2mcp.1 $(DESTDIR)/$(PREFIX)/share/man/man1/r2mcp.1
 
 uninstall:
 	rm -f $(DESTDIR)/$(PREFIX)/bin/r2mcp
+	rm -f $(DESTDIR)/$(PREFIX)/bin/r2cli
 	rm -f $(DESTDIR)/$(PREFIX)/share/man/man1/r2mcp.1
 
 user-install: all
 	$(INSTALL_DIR) $(R2PM_BINDIR)
 	$(INSTALL_PROGRAM) $(TARGET) $(R2PM_BINDIR)/r2mcp
+	ln -fs r2mcp $(R2PM_BINDIR)/r2cli
 	$(INSTALL_PROGRAM) $(LIBTARGET) $(R2PM_PLUGDIR)
 	$(INSTALL_DIR) $(HOME)/.config/r2mcp/prompts
 	cp -f ../prompts/*.r2ai.md $(HOME)/.config/r2mcp/prompts/
@@ -109,6 +115,7 @@ doc:
 
 user-uninstall:
 	rm -f $(R2PM_BINDIR)/r2mcp
+	rm -f $(R2PM_BINDIR)/r2cli
 	rm -f $(R2PM_PLUGDIR)/$(LIBTARGET)
 	rm -rf $(HOME)/.config/r2mcp/prompts
 

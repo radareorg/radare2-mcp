@@ -116,6 +116,7 @@ endforeach
 # duplicated files between srcs and plugins, also "srcs" is not clear who will use that
 srcs = [
   'src/main.c',
+  'src/cli.c',
   'src/r2mcp.c',
   'src/readbuffer.c',
   'src/validation.c',
@@ -168,6 +169,14 @@ executable(
   link_args: link_args,
   install: true,
 )
+
+if host_machine.system() != 'windows'
+  install_symlink(
+    'r2cli',
+    pointing_to: 'r2mcp',
+    install_dir: get_option('bindir'),
+  )
+endif
 
 plugin_lib = shared_library(
   'core_r2mcp',

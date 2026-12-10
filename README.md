@@ -143,10 +143,45 @@ r2mcp -H 8765 -A
 The same token setting can be supplied with `R2MCP_AUTH_TOKEN`; set it to
 `random` to generate one.
 
+Use `-I <seconds>` to make the HTTP server exit after that many seconds
+without requests.
+
 `-X` requires radare2 ABI 91 or newer because older radare2 headers do not
 expose the HTTP request header API. With older ABIs, `-H` still works as a
 single shared HTTP server, but `-X` is ignored. Bearer authentication also
 requires this header API.
+
+### Shell Client (r2cli)
+
+`r2cli` exposes the same tools as shell commands, so any agent that can run
+commands can use radare2 without configuring an MCP client. It is installed
+next to `r2mcp` as a symlink to the same binary.
+
+```bash
+r2cli open_file file_path=/bin/ls
+r2cli analyze level=2
+r2cli decompile_function address=main
+r2cli rename_function address=main name=ls_main
+r2cli stop
+```
+
+Each call runs one tool in a background `r2mcp -H` session bound to
+`127.0.0.1` with a random bearer token, so the open file, analysis, renames
+and comments persist between calls. Sessions exit after 2 hours without
+calls (`R2CLI_IDLE` overrides the number of seconds). `r2cli help` lists the
+tools and `r2cli help <tool>` shows the parameters of a tool, both generated
+from the MCP tool schemas.
+
+Use `-s <name>` or `R2CLI_SESSION` to run separate sessions in parallel,
+`-r` to enable the `run_*` tools, `-d <decompiler>` to select the
+decompiler and `-g <grain>` to set the permissions of the radare2 sandbox.
+Decompilers that run external tools, such as r2zword (`pdw`), need the `exec`
+grain: `-g exec,socket`. `r2cli status` lists the running sessions. Session state is kept
+in `~/.cache/radare2/r2cli` (override with `R2CLI_DIR`). r2cli requires a Unix
+system.
+
+To point an agent at it, a line like this in its instructions is enough:
+"Use the `r2cli` command to analyze binaries; run `r2cli help` first."
 
 ### r2 Core Plugin Mode
 

@@ -59,6 +59,9 @@ void r2mcp_help(void) {
 		" -H [H:]P   start an HTTP MCP server on given Port (default Host: 127.0.0.1)\n"
 #endif
 		" -i         ignore analysis level specified in analyze calls\n"
+#ifndef __wasi__
+		" -I [secs]  exit the HTTP server after secs without requests\n"
+#endif
 		" -l [file]  append debug logs to this file\n"
 		" -L         enable session management tools (list/open/close sessions)\n"
 		" -m         expose minimum amount of tools\n"
@@ -97,6 +100,10 @@ void r2mcp_version(void) {
 
 /* Program entry point wrapper */
 int main(int argc, const char **argv) {
+	const char *progname = argc > 0? r_file_basename (argv[0]): "";
+	if (r_str_startswith (progname, "r2cli")) {
+		return r2cli_main (argc, argv);
+	}
 	return r2mcp_main (argc, argv);
 }
 
@@ -128,6 +135,7 @@ int r2mcp_main(int argc, const char **argv) {
 	bool load_prompts = true;
 	bool ignore_analysis_level = false;
 	bool use_sessions = false;
+	int http_idle_timeout = 0;
 	/* HTTP X-Session-ID multiplexing: -X max[:idle_timeout]. 0/0 = disabled */
 	int http_sessions_max = 0;
 	int http_sessions_timeout = 0;
@@ -136,7 +144,7 @@ int r2mcp_main(int argc, const char **argv) {
 	const char *dsl_tests = NULL;
 	RList *disabled_tools = NULL;
 	RGetopt opt;
-	r_getopt_init (&opt, argc, argv, "AC:a:E:H:hmvtpd:nc:u:g:l:s:rite:RT:S:P:NLX:");
+	r_getopt_init (&opt, argc, argv, "AC:a:E:H:hmvtpd:nc:u:g:l:s:riI:te:RT:S:P:NLX:");
 	int c;
 	while ((c = r_getopt_next (&opt)) != -1) {
 		switch (c) {
@@ -219,6 +227,13 @@ int r2mcp_main(int argc, const char **argv) {
 			break;
 		case 'i':
 			ignore_analysis_level = true;
+			break;
+		case 'I':
+			http_idle_timeout = atoi (opt.arg);
+			if (http_idle_timeout < 0) {
+				R_LOG_ERROR ("Invalid idle timeout '%s'", opt.arg);
+				return 1;
+			}
 			break;
 		case 't':
 			list_tools = true;
@@ -384,6 +399,7 @@ int r2mcp_main(int argc, const char **argv) {
 		.enabled_tools = enabled_tools,
 		.disabled_tools = disabled_tools,
 		.frida_mode = false,
+		.http_idle_timeout = http_idle_timeout,
 		.default_rstate = { .current_baddr = UT64_MAX, .analyze_level = -1 }
 	};
 	ss.rstate = &ss.default_rstate;
