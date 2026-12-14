@@ -2,6 +2,7 @@
 r2mcp
 src/r2mcp
 src/config.h
+src/r2cli
 src/Makefile
 svc/r2mcp-svc
 src/r2mcp

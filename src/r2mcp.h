@@ -126,6 +126,8 @@ typedef struct {
 	bool ignore_analysis_level;
 	/* When true, operate in Frida mode */
 	bool frida_mode;
+	/* HTTP server exits after this many seconds without requests (0 = never) */
+	int http_idle_timeout;
 	RList *client_capability_keys;
 	/* Active RadareState pointer. Points either to the default state or to a
 	 * per-request session's state (when sessions are enabled in HTTP mode). */
@@ -145,6 +147,8 @@ typedef struct {
 
 /* Entry point wrapper implemented in r2mcp.c */
 int r2mcp_main(int argc, const char **argv);
+/* Shell client entry point (r2cli) implemented in cli.c */
+int r2cli_main(int argc, const char **argv);
 
 /* Exposed helpers implemented in r2mcp.c */
 void setup_signals(void);

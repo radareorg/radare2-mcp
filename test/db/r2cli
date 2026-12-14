@@ -1,0 +1,89 @@
+NAME=r2cli tool help from the schema
+FILE=-
+CMDS=<<EOF
+!R2CLI_DIR=/tmp/r2cli-r2r ../src/r2cli help disassemble
+EOF
+EXPECT=<<EOF
+Usage: r2cli disassemble address=<expr> [num_instructions=<n>] [bytes=<true|false>]
+
+Disassembles a specific number of instructions from an address
+Hint: Use this tool to inspect a portion of memory as code without depending on function analysis boundaries. Use this tool when functions are large and you are only interested on few instructions
+
+Parameters:
+  address           string   (required) Address expression (e.g. sym.main + 4 or 0x401000)
+  num_instructions  integer  Number of instructions to disassemble (default: 10)
+  bytes             boolean  Include opcode bytes and return instructions under ops in JSON content modes (default: false)
+EOF
+RUN
+
+NAME=r2cli tool -h matches help
+FILE=-
+CMDS=<<EOF
+!R2CLI_DIR=/tmp/r2cli-r2r ../src/r2cli calculate -h
+EOF
+EXPECT=<<EOF
+Usage: r2cli calculate expression=<string>
+
+Evaluate a math expression using core->num (r_num_math). Usecases: do proper 64-bit math, resolve addresses for flag names/symbols, and avoid hallucinated results.
+
+Parameters:
+  expression  string   (required) Math expression to evaluate (eg. 0x100 + sym.flag - 4)
+EOF
+RUN
+
+NAME=r2cli rejects bad arguments before starting a session
+FILE=-
+CMDS=<<EOF
+!R2CLI_DIR=/tmp/r2cli-r2r ../src/r2cli -s r2r-args list_functions bogus=1
+!R2CLI_DIR=/tmp/r2cli-r2r ../src/r2cli -s r2r-args list_functions count=maybe
+!R2CLI_DIR=/tmp/r2cli-r2r ../src/r2cli -s r2r-args open_file file_path
+!R2CLI_DIR=/tmp/r2cli-r2r ../src/r2cli -s r2r-args no_such_tool
+!R2CLI_DIR=/tmp/r2cli-r2r ../src/r2cli -s r2r-args run_command command=i
+!R2CLI_DIR=/tmp/r2cli-r2r ../src/r2cli -s r2r-args -g nope list_functions
+!R2CLI_DIR=/tmp/r2cli-r2r ../src/r2cli -s ../escape status
+!R2CLI_DIR=/tmp/r2cli-r2r ../src/r2cli -s r2r-args status
+EOF
+EXPECT=<<EOF
+No sessions running
+EOF
+EXPECT_ERR=<<EOF
+r2cli: unknown parameter 'bogus' for list_functions; run `r2cli help list_functions`
+r2cli: parameter 'count' expects true or false, got 'maybe'
+r2cli: expected file_path=<value>; run `r2cli help open_file`
+r2cli: unknown tool 'no_such_tool'; run `r2cli help` to list tools
+r2cli: unknown tool 'run_command' (run_* tools need -r); run `r2cli help` to list tools
+r2cli: invalid sandbox grain 'nope'; see `r2 -e cfg.sandbox.grain=?`
+r2cli: invalid session name '../escape' (use letters, digits, '_', '-' and '.')
+EOF
+RUN
+
+NAME=r2cli -r lists the run tools
+FILE=-
+CMDS=<<EOF
+!R2CLI_DIR=/tmp/r2cli-r2r ../src/r2cli -s r2r-help help | grep -c '^  run_'
+!R2CLI_DIR=/tmp/r2cli-r2r ../src/r2cli -s r2r-help -r help | grep -c '^  run_'
+EOF
+EXPECT=<<EOF
+0
+3
+EOF
+RUN
+
+NAME=r2cli -g sets the session sandbox grain
+FILE=-
+CMDS=<<EOF
+!R2CLI_DIR=/tmp/r2cli-r2r-grain ../src/r2cli -s r2r-grain -g none,socket list_functions 2>/dev/null
+!R2CLI_DIR=/tmp/r2cli-r2r-grain ../src/r2cli status | cut -f1,3
+!R2CLI_DIR=/tmp/r2cli-r2r-grain ../src/r2cli -s r2r-grain -g all list_functions
+!R2CLI_DIR=/tmp/r2cli-r2r-grain ../src/r2cli -s r2r-grain stop
+EOF
+EXPECT=<<EOF
+No file is currently open. Call open_file first, then call list_functions again.
+r2r-grain	flags=-g none,socket
+No file is currently open. Call open_file first, then call list_functions again.
+Stopped session 'r2r-grain'
+EOF
+EXPECT_ERR=<<EOF
+WARN: session 'r2r-grain' is running with flags '-g none,socket'; run `r2cli -s r2r-grain stop` first to change them
+EOF
+RUN
